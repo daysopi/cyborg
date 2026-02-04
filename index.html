@@ -1,0 +1,524 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Cyborg Defender: Tactical Slow-Mo</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700&family=Rajdhani:wght@500;700&display=swap');
+
+        :root {
+            --primary: #00f3ff;
+            --secondary: #ff0055;
+            --accent: #ffd700;
+            --bg: #020205;
+            --glass: rgba(0, 243, 255, 0.05);
+        }
+
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: var(--bg);
+            font-family: 'Rajdhani', sans-serif;
+            color: white;
+            touch-action: none;
+        }
+
+        #bg-canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            z-index: -1;
+        }
+
+        .scanlines {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.1) 50%);
+            background-size: 100% 4px;
+            pointer-events: none;
+            z-index: 1;
+            opacity: 0.5;
+        }
+
+        #game-container {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            overflow: hidden;
+        }
+
+        canvas#gameCanvas {
+            display: block;
+            background: transparent;
+        }
+
+        .ui-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            padding: 30px;
+            z-index: 5;
+        }
+
+        .hud-top {
+            display: flex;
+            justify-content: space-between;
+            font-family: 'Orbitron', sans-serif;
+            letter-spacing: 2px;
+        }
+
+        .score-box {
+            background: var(--glass);
+            padding: 10px 20px;
+            border-left: 4px solid var(--primary);
+            backdrop-filter: blur(10px);
+        }
+
+        .menu-screen {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(2, 2, 5, 0.95);
+            backdrop-filter: blur(15px);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 10;
+            transition: opacity 0.5s ease;
+        }
+
+        .hidden { opacity: 0; pointer-events: none; }
+
+        h1 {
+            font-family: 'Orbitron', sans-serif;
+            font-size: 2.5rem;
+            margin-bottom: 5px;
+            color: var(--primary);
+            text-shadow: 0 0 30px rgba(0, 243, 255, 0.5);
+        }
+
+        .btn {
+            background: rgba(0, 243, 255, 0.05);
+            color: var(--primary);
+            font-family: 'Orbitron', sans-serif;
+            padding: 15px 50px;
+            margin: 15px;
+            border: 1px solid var(--primary);
+            cursor: pointer;
+            transition: all 0.3s;
+            letter-spacing: 3px;
+        }
+
+        .btn:hover {
+            background: var(--primary);
+            color: black;
+            box-shadow: 0 0 30px var(--primary);
+        }
+    </style>
+</head>
+<body>
+
+<div id="game-container">
+    <canvas id="bg-canvas"></canvas>
+    <div class="scanlines"></div>
+    <canvas id="gameCanvas"></canvas>
+
+    <div id="hud" class="ui-layer">
+        <div class="hud-top">
+            <div class="score-box">DATA TERKUMPUL: <span id="scoreEl">0</span>MB</div>
+            <div class="score-box" style="border-left-color: var(--accent)">INTI: <span id="coinsEl">0</span></div>
+        </div>
+        <div style="width: 100%; max-width: 400px; margin: 0 auto; position: relative;">
+            <div style="font-size: 0.7rem; color: var(--primary); margin-bottom: 5px; font-family: 'Orbitron'">INTEGRITI SISTEM</div>
+            <div style="height: 4px; background: rgba(255,255,255,0.1); border-radius: 2px; overflow: hidden;">
+                <div id="health-bar" style="width: 100%; height: 100%; background: var(--primary); transition: width 0.4s cubic-bezier(0.4, 0, 0.2, 1);"></div>
+            </div>
+        </div>
+    </div>
+
+    <div id="startMenu" class="menu-screen">
+        <h1 style="letter-spacing: 10px;">CYBORG DEFENDER</h1>
+        <p style="color: #444; font-family: 'Orbitron'; font-size: 0.8rem; margin-bottom: 40px;">SIMULASI TAKTIKAL v5.0 (MOD BEBAS)</p>
+        <button class="btn" onclick="game.start()">MULA SISTEM</button>
+    </div>
+
+    <div id="gameOverMenu" class="menu-screen hidden">
+        <h1 style="color: var(--secondary);">KEGAGALAN KRITIKAL</h1>
+        <p id="finalScoreDisplay" style="margin-bottom: 30px; font-family: 'Orbitron';"></p>
+        <button class="btn" onclick="game.restart()">MULAKAN SEMULA</button>
+    </div>
+</div>
+
+<script>
+// --- Background Engine ---
+const BgEngine = {
+    canvas: document.getElementById('bg-canvas'),
+    ctx: document.getElementById('bg-canvas').getContext('2d'),
+    particles: [],
+
+    init() {
+        this.resize();
+        window.addEventListener('resize', () => this.resize());
+        for(let i=0; i<50; i++) this.particles.push({
+            x: Math.random() * this.canvas.width,
+            y: Math.random() * this.canvas.height,
+            z: Math.random() * 2 + 0.5,
+            opacity: Math.random() * 0.5
+        });
+        this.animate();
+    },
+
+    resize() {
+        this.canvas.width = window.innerWidth;
+        this.canvas.height = window.innerHeight;
+    },
+
+    animate() {
+        const { ctx, canvas } = this;
+        ctx.fillStyle = '#020205';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        ctx.strokeStyle = 'rgba(0, 243, 255, 0.03)';
+        ctx.lineWidth = 1;
+        for(let x = 0; x < canvas.width; x += 100) {
+            ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, canvas.height); ctx.stroke();
+        }
+        for(let y = 0; y < canvas.height; y += 100) {
+            ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(canvas.width, y); ctx.stroke();
+        }
+
+        this.particles.forEach(p => {
+            ctx.fillStyle = `rgba(0, 243, 255, ${p.opacity})`;
+            ctx.fillRect(p.x, p.y, 1, 1);
+            p.y += 0.1 * p.z; // Pergerakan latar belakang sangat perlahan
+            if(p.y > canvas.height) p.y = 0;
+        });
+
+        requestAnimationFrame(() => this.animate());
+    }
+};
+
+// --- Sound Engine ---
+const AudioSys = {
+    ctx: null,
+    init() { if(!this.ctx) this.ctx = new (window.AudioContext || window.webkitAudioContext)(); },
+    playTone(freq, type, duration, vol) {
+        this.init();
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, this.ctx.currentTime);
+        gain.gain.setValueAtTime(vol, this.ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + duration);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start();
+        osc.stop(this.ctx.currentTime + duration);
+    },
+    shoot() { this.playTone(250, 'square', 0.15, 0.04); },
+    hit() { this.playTone(90, 'sine', 0.2, 0.08); },
+    explosion() { this.playTone(30, 'sawtooth', 0.8, 0.08); }
+};
+
+// --- Game Objects ---
+class Player {
+    constructor(canvas) {
+        this.canvas = canvas;
+        this.x = canvas.width / 2;
+        this.y = canvas.height - 120;
+        this.hp = 100;
+        this.velocity = 0;
+        this.accel = 0.5; // Kawalan lebih responsif
+        this.friction = 0.92;
+        this.recoilY = 0;
+    }
+
+    draw(ctx) {
+        ctx.save();
+        ctx.translate(this.x, this.y + this.recoilY);
+        ctx.shadowBlur = 20;
+        ctx.shadowColor = '#00f3ff';
+        
+        ctx.fillStyle = '#0a0a0f';
+        ctx.strokeStyle = '#00f3ff';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.roundRect(-25, 0, 50, 20, 2);
+        ctx.fill(); ctx.stroke();
+        
+        ctx.fillStyle = '#111';
+        ctx.fillRect(-15, -40, 6, 45); ctx.strokeRect(-15, -40, 6, 45);
+        ctx.fillRect(9, -40, 6, 45); ctx.strokeRect(9, -40, 6, 45);
+        
+        const corePulse = Math.sin(Date.now() / 300) * 2 + 4;
+        ctx.fillStyle = '#00f3ff';
+        ctx.beginPath();
+        ctx.arc(0, 10, corePulse, 0, Math.PI*2);
+        ctx.fill();
+
+        ctx.restore();
+        this.recoilY *= 0.8; 
+    }
+
+    update(input) {
+        if(input.keys.ArrowLeft || input.keys.a) this.velocity -= this.accel;
+        else if(input.keys.ArrowRight || input.keys.d) this.velocity += this.accel;
+        else {
+            if(input.isTouching) {
+                let dx = input.touchX - this.x;
+                if(Math.abs(dx) > 5) this.velocity += (dx > 0 ? this.accel : -this.accel);
+            }
+        }
+        
+        this.velocity *= this.friction;
+        this.x += this.velocity;
+        this.x = Math.max(40, Math.min(this.canvas.width - 40, this.x));
+    }
+}
+
+class Bolt {
+    constructor(x, y) {
+        this.x = x; this.y = y;
+        this.speed = 10; // Kelajuan peluru ditingkatkan sedikit
+        this.markedForDeletion = false;
+    }
+    update() { this.y -= this.speed; if(this.y < -50) this.markedForDeletion = true; }
+    draw(ctx) {
+        ctx.save();
+        ctx.shadowBlur = 15;
+        ctx.shadowColor = '#00f3ff';
+        ctx.fillStyle = '#fff';
+        ctx.fillRect(this.x - 1, this.y, 2, 25);
+        ctx.restore();
+    }
+}
+
+class Drone {
+    constructor(canvas) {
+        this.canvas = canvas;
+        this.radius = Math.random() * 30 + 20; // Saiz lebih besar sedikit
+        this.x = Math.random() * (canvas.width - this.radius * 2) + this.radius;
+        this.y = -100;
+        // KELAJUAN SANGAT RENDAH
+        this.speed = Math.random() * 0.1 + 0.1; 
+        this.hp = Math.ceil(this.radius / 6);
+        this.angle = 0;
+        this.markedForDeletion = false;
+    }
+    update() {
+        this.y += this.speed;
+        this.angle += 0.003; 
+        if(this.y > this.canvas.height + 100) this.markedForDeletion = true;
+    }
+    draw(ctx) {
+        ctx.save();
+        ctx.translate(this.x, this.y);
+        ctx.rotate(this.angle);
+        ctx.strokeStyle = '#ff0055';
+        ctx.lineWidth = 2;
+        ctx.shadowBlur = 20;
+        ctx.shadowColor = '#ff0055';
+        
+        ctx.beginPath();
+        for(let i=0; i<8; i++) {
+            let a = (Math.PI/4)*i;
+            let r = i % 2 === 0 ? this.radius : this.radius * 0.8;
+            ctx.lineTo(Math.cos(a)*r, Math.sin(a)*r);
+        }
+        ctx.closePath();
+        ctx.stroke();
+        
+        ctx.fillStyle = 'white';
+        ctx.font = 'bold 14px Orbitron';
+        ctx.textAlign = 'center';
+        ctx.fillText(this.hp, 0, 5);
+        
+        ctx.restore();
+    }
+}
+
+class Particle {
+    constructor(x, y, color) {
+        this.x = x; this.y = y;
+        this.color = color;
+        this.size = Math.random() * 3;
+        this.vx = (Math.random() - 0.5) * 4;
+        this.vy = (Math.random() - 0.5) * 4;
+        this.alpha = 1;
+        this.markedForDeletion = false;
+    }
+    update() {
+        this.x += this.vx; this.y += this.vy;
+        this.alpha -= 0.01;
+        if(this.alpha <= 0) this.markedForDeletion = true;
+    }
+    draw(ctx) {
+        ctx.globalAlpha = this.alpha;
+        ctx.fillStyle = this.color;
+        ctx.fillRect(this.x, this.y, this.size, this.size);
+        ctx.globalAlpha = 1;
+    }
+}
+
+const game = {
+    canvas: document.getElementById('gameCanvas'),
+    ctx: document.getElementById('gameCanvas').getContext('2d'),
+    isActive: false,
+    score: 0,
+    enemyTimer: 0,
+    spawnRate: 400, // MUSUH LEBIH SEDIKIT: Muncul setiap ~7 saat sekali
+
+    player: null,
+    bolts: [],
+    drones: [],
+    particles: [],
+    input: { keys: {}, isTouching: false, touchX: 0 },
+
+    init() {
+        this.canvas.width = window.innerWidth;
+        this.canvas.height = window.innerHeight;
+        window.addEventListener('resize', () => {
+            this.canvas.width = window.innerWidth;
+            this.canvas.height = window.innerHeight;
+        });
+        this.setupInput();
+        BgEngine.init();
+    },
+
+    setupInput() {
+        // Tembakan tanpa had/delay
+        window.addEventListener('keydown', e => {
+            this.input.keys[e.key] = true;
+            if(e.code === 'Space') this.fire();
+        });
+        window.addEventListener('keyup', e => this.input.keys[e.key] = false);
+        this.canvas.addEventListener('touchstart', e => {
+            this.input.isTouching = true;
+            this.input.touchX = e.touches[0].clientX;
+            this.fire();
+        });
+        this.canvas.addEventListener('touchmove', e => {
+            this.input.touchX = e.touches[0].clientX;
+            // Membolehkan tembakan berterusan semasa seret
+            if(Math.random() > 0.8) this.fire();
+        });
+        this.canvas.addEventListener('touchend', () => this.input.isTouching = false);
+        this.canvas.addEventListener('mousedown', () => this.fire());
+    },
+
+    fire() {
+        if(!this.isActive) return;
+        this.bolts.push(new Bolt(this.player.x - 12, this.player.y - 40));
+        this.bolts.push(new Bolt(this.player.x + 12, this.player.y - 40));
+        this.player.recoilY = 5;
+        
+        for(let i=0; i<3; i++) this.particles.push(new Particle(this.player.x, this.player.y - 40, '#00f3ff'));
+        AudioSys.shoot();
+    },
+
+    start() {
+        this.isActive = true;
+        this.player = new Player(this.canvas);
+        this.bolts = []; this.drones = []; this.particles = [];
+        this.score = 0;
+        document.querySelectorAll('.menu-screen').forEach(el => el.classList.add('hidden'));
+        this.loop();
+    },
+
+    update() {
+        this.enemyTimer++;
+        if(this.enemyTimer > this.spawnRate) {
+            this.drones.push(new Drone(this.canvas));
+            this.enemyTimer = 0;
+        }
+
+        this.player.update(this.input);
+        this.bolts.forEach(b => b.update());
+        this.drones.forEach(d => d.update());
+        this.particles.forEach(p => p.update());
+
+        this.bolts.forEach(b => {
+            this.drones.forEach(d => {
+                if(!b.markedForDeletion && !d.markedForDeletion) {
+                    if(Math.hypot(b.x - d.x, b.y - d.y) < d.radius) {
+                        b.markedForDeletion = true;
+                        d.hp--;
+                        AudioSys.hit();
+                        if(d.hp <= 0) {
+                            d.markedForDeletion = true;
+                            this.score += 100;
+                            AudioSys.explosion();
+                            for(let i=0; i<30; i++) this.particles.push(new Particle(d.x, d.y, '#ff0055'));
+                        }
+                    }
+                }
+            });
+        });
+
+        this.drones.forEach(d => {
+            if(!d.markedForDeletion && Math.hypot(this.player.x - d.x, this.player.y - d.y) < d.radius + 20) {
+                d.markedForDeletion = true;
+                this.player.hp -= 20;
+                AudioSys.explosion();
+                if(this.player.hp <= 0) this.end();
+            }
+        });
+
+        this.bolts = this.bolts.filter(b => !b.markedForDeletion);
+        this.drones = this.drones.filter(d => !d.markedForDeletion);
+        this.particles = this.particles.filter(p => !p.markedForDeletion);
+
+        document.getElementById('scoreEl').innerText = this.score;
+        document.getElementById('health-bar').style.width = this.player.hp + '%';
+    },
+
+    draw() {
+        this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+        this.particles.forEach(p => p.draw(this.ctx));
+        this.bolts.forEach(b => b.draw(this.ctx));
+        this.player.draw(this.ctx);
+        this.drones.forEach(d => d.draw(this.ctx));
+    },
+
+    end() {
+        this.isActive = false;
+        document.getElementById('finalScoreDisplay').innerText = `DATA DIPULIHKAN: ${this.score}MB`;
+        document.getElementById('gameOverMenu').classList.remove('hidden');
+    },
+
+    restart() { this.start(); },
+
+    loop() {
+        if(!this.isActive) return;
+        this.update();
+        this.draw();
+        requestAnimationFrame(() => this.loop());
+    }
+};
+
+game.init();
+</script>
+</body>
+</html>
